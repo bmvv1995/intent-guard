@@ -1,0 +1,98 @@
+#!/bin/sh
+# intent-guard resolution validator — spec F14/T16. Installed by
+# /intent-guard:init as .git/intent-guard/validate.sh.
+#
+# The implementation agent TRIGGERS this script (that is allowed through the
+# gate), but the resolved/unresolved judgment is the SUPERVISOR's — a short
+# one-shot invocation checks that JOURNAL.md actually contains an owner
+# resolution for each open alert, and only the harness marks alerts resolved.
+# The frozen party never lifts its own freeze (P8).
+#
+# Every validation attempt is logged to validation.log, so retry-until-pass
+# is at least visible.
+
+set -u
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not a git repo"; exit 1; }
+cd "$REPO_ROOT" || exit 1
+STATE_DIR="$(git rev-parse --git-dir)/intent-guard"
+ALERTS="$STATE_DIR/alerts.json"
+
+{ [ -f "$ALERTS" ] && grep -q '"status": "open"' "$ALERTS"; } || { echo "intent-guard: no open alerts — nothing to validate."; exit 0; }
+command -v claude >/dev/null 2>&1 || { echo "intent-guard: claude CLI not found — cannot validate."; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "intent-guard: python3 not found — cannot update state."; exit 1; }
+
+ig_lock() {
+  _n=0
+  while ! mkdir "$STATE_DIR/lock" 2>/dev/null; do
+    _n=$((_n + 1))
+    [ "$_n" -gt 300 ] && rm -rf "$STATE_DIR/lock"
+    sleep 1
+  done
+}
+ig_unlock() { rmdir "$STATE_DIR/lock" 2>/dev/null || true; }
+
+OPEN=$(python3 -c "
+import json
+for a in json.load(open('$ALERTS')):
+    if a.get('status') == 'open':
+        print('%s|%s|%s' % (a.get('id'), a.get('type'), a.get('question')))
+")
+
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+echo "intent-guard: validating resolutions for open alert(s)..."
+
+VERDICT=$(INTENT_GUARD_SUPERVISOR=1 claude -p "You are the supervisor validating alert resolutions (spec F14). Read the tail of JOURNAL.md in this project.
+Open alerts (id|type|question):
+$OPEN
+For EACH alert, decide strictly: does JOURNAL.md contain a resolution entry recorded for the OWNER (not invented by the implementation agent) that addresses this alert — either an intent revision (with a new intent version) or a flow correction (with a concrete description)? A resolution that merely mentions the alert without an owner decision does NOT count.
+Reply with EXACTLY one line per alert and nothing else, each of the form:
+RESOLVED: <id> — <one-line summary of the owner's decision>
+or
+UNRESOLVED: <id> — <what is missing>" \
+  ${INTENT_GUARD_MODEL:+--model "$INTENT_GUARD_MODEL"} \
+  --allowed-tools "Read,Glob,Grep,Bash(git *)" \
+  --dangerously-skip-permissions 2>/dev/null)
+
+ig_lock
+printf '%s validation attempt:\n%s\n' "$NOW" "$VERDICT" >> "$STATE_DIR/validation.log"
+printf '%s\n' "$VERDICT" > "$STATE_DIR/validation.last"
+
+python3 - "$ALERTS" "$NOW" "$STATE_DIR/validation.last" "$STATE_DIR/acknowledged" <<'PYEOF'
+import json, sys, re, os
+alerts_p, now, verdict_p, ack_p = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+alerts = json.load(open(alerts_p))
+resolved = {}
+for line in open(verdict_p):
+    m = re.match(r'\s*RESOLVED:\s*(A\d+)\s*[—-]?\s*(.*)', line)
+    if m:
+        resolved[m.group(1)] = m.group(2).strip() or "validated"
+changed = 0
+ack_new = []
+for a in alerts:
+    if a.get('status') == 'open' and a.get('id') in resolved:
+        a['status'] = 'resolved'
+        a['resolution'] = {'decision': resolved[a['id']], 'validated': now}
+        changed += 1
+        # Acknowledge git refs named in the resolved alert (spec v2.0 C6):
+        # lost checkpoints / dangling hashes, once resolved, are never
+        # re-raised at later checkpoints.
+        ack_new += re.findall(r'\b[0-9a-f]{7,40}\b', a.get('question', ''))
+if ack_new:
+    seen = set()
+    if os.path.exists(ack_p):
+        seen = set(open(ack_p).read().split())
+    with open(ack_p, 'a') as f:
+        for r in ack_new:
+            if r not in seen:
+                f.write(r + '\n'); seen.add(r)
+json.dump(alerts, open(alerts_p, 'w'), indent=2, ensure_ascii=False)
+still = [a['id'] for a in alerts if a.get('status') == 'open']
+print("intent-guard: %d alert(s) validated as resolved." % changed)
+if still:
+    print("intent-guard: still open: %s — construction remains frozen. Record the missing resolution(s) in JOURNAL.md and run this validator again." % ", ".join(still))
+else:
+    print("intent-guard: no open alerts remain — construction is unfrozen.")
+PYEOF
+ig_unlock
+exit 0

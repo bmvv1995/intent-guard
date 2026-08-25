@@ -1,0 +1,19 @@
+{
+  "name": "intent-guard",
+  "displayName": "Intent Guard",
+  "description": "Intent-anchored supervised development: one-command setup of INTENT.md, an append-only journal, and an automatic post-commit supervisor that detects drift, masked mocks and lost decisions.",
+  "version": "0.7.0",
+  "author": {
+    "name": "Bogdan Vlad"
+  },
+  "license": "MIT",
+  "keywords": [
+    "intent",
+    "supervision",
+    "drift",
+    "journal",
+    "workflow"
+  ],
+  "repository": "https://github.com/bmvv1995/intent-guard",
+  "homepage": "https://github.com/bmvv1995/intent-guard"
+}
