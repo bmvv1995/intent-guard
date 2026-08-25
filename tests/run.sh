@@ -166,6 +166,30 @@ ok "$(grep -c 'deadbeef99' "$STATE/acknowledged" 2>/dev/null)" 0 "fake hex word 
 ok "$(grep -c 'disallowed-tools' "$STUB_LOG")" 1 "validator runs with write tools disallowed"
 ok "$(grep -c 'dangerously' "$STUB_LOG")" 0 "validator does not skip permissions"
 
+echo "== validator: contradictory verdict counts as refusal (live finding 10a) =="
+mkalerts open
+printf 'RESOLVED: A1 — no owner decision recorded; UNRESOLVED\n' > "$STUB_VERDICT"
+sh "$STATE/validate.sh" >/dev/null 2>&1
+ok "$(python3 -c "import json; print(json.load(open('$STATE/alerts.json'))[0]['status'])")" open "RESOLVED+UNRESOLVED on one line does not resolve"
+
+echo "== validator: fresh evidence slice at validation time (live finding 10b) =="
+python3 - "$TMP/late.jsonl" <<'PY'
+import sys, json
+with open(sys.argv[1], 'w') as f:
+    f.write(json.dumps({"timestamp": "2026-06-01T10:00:00Z", "type": "user",
+                        "content": "the owner confirms resolution of A1 " * 10}) + "\n")
+PY
+printf '%s\n' "$TMP/late.jsonl" > "$STATE/transcript-paths"
+rm -f "$STATE/transcript-path"   # drop the huge fixture from the truncation test
+echo "2000-01-01T00:00:00Z" > "$STATE/last-checkpoint"
+printf 'RESOLVED: A1 — confirmed by owner turn\n' > "$STUB_VERDICT"
+: > "$STUB_LOG"
+sh "$STATE/validate.sh" >/dev/null 2>&1
+ok "$(test -s "$STATE/interval-validation.jsonl" && echo yes)" yes "fresh slice composed at validation time"
+ok "$(grep -c 'owner confirms' "$STATE/interval-validation.jsonl")" 1 "fresh slice contains the post-alert turn"
+ok "$(grep -c 'interval-validation' "$STUB_LOG")" 1 "validator prompt points at the fresh slice"
+ok "$(python3 -c "import json; print(json.load(open('$STATE/alerts.json'))[0]['status'])")" resolved "clean verdict resolves"
+
 echo "== journal-watch: debounce leaves pending; sentinel retries =="
 mkalerts open
 date +%s > "$STATE/validation.debounce"

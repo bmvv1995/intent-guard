@@ -111,12 +111,14 @@ v1 in the revision history (it is the initial version, not a revision).
 
 After validation, commit the setup on the current branch:
 `git add INTENT.md SUPERVISOR.md JOURNAL.md CLAUDE.md DATA_MODEL.md` (as
-applicable) with message `chore: intent-guard setup`. This commit triggers the
-first checkpoint — the supervisor runs DETACHED, so the entry lands in
-`JOURNAL.md` a little later (progress in `.git/intent-guard/supervisor.log`);
-wait for it, then show the owner the `OK — coherent with INTENT v1` entry as
-proof the loop is alive. Remind them: the entry for each commit enters git
-history with the NEXT commit — that is by design.
+applicable) with message `chore: intent-guard setup`. NOTE: this commit
+touches only protocol artifacts, so the hook correctly SKIPS it — no
+checkpoint fires on setup, and that is by design, not a failure. The
+proof-of-life is the FIRST REAL COMMIT: tell the owner that the first commit
+touching project code will produce a supervisor run (visible in
+`.git/intent-guard/supervisor.log`) and, at the commit after it, a journal
+entry bound to its hash. Remind them: each entry enters git history with the
+NEXT commit — also by design.
 
 ## 8. Delivery declaration (dogfooding, spec F2)
 

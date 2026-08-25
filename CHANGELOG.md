@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.1 — 2026-08-25
+
+Fixes from live test #3 (marketplace install, core profile):
+
+- **Resolution validation could deadlock (live finding #10b):** the
+  validator's conversation evidence was composed at checkpoint time and
+  ended before the resolution dialogue — a legitimate owner decision could
+  never be corroborated, leaving alerts open forever. Evidence is now
+  composed FRESH at validation time and includes the post-alert exchange.
+- **Contradictory verdicts no longer resolve (live finding #10a):** a
+  verdict line containing both RESOLVED and UNRESOLVED is treated as a
+  refusal (it once flipped an alert to resolved by prefix match).
+- Init no longer promises a checkpoint on the setup commit (finding #9):
+  the setup commit is protocol-only and is skipped by design; proof-of-life
+  is the first real commit.
+- Two new regression tests (49 total).
+
 ## 0.8.0 — 2026-08-25
 
 Second batch of fixes from the independent v0.7.0 audit, plus the product

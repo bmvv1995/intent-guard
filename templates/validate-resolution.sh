@@ -39,11 +39,15 @@ PYEOF
 )
 
 # Conversation evidence (audit B2): the validator must not infer "the owner
-# decided" from journal text alone — the interval slices contain the actual
-# user turns to check the decision against.
+# decided" from journal text alone — actual user turns are the proof.
+# CRITICAL (live finding #10b): the checkpoint-time slices END BEFORE the
+# resolution dialogue — evidence must be composed FRESH, at validation time,
+# so the post-alert exchange (the owner's decision) is included.
+SINCE=$(cat "$STATE_DIR/last-checkpoint" 2>/dev/null || echo "0")
+ig_compose_slice "$SINCE" "$STATE_DIR/interval-validation.jsonl"
 SLICES=$(ls "$STATE_DIR"/interval*.jsonl 2>/dev/null | tr '\n' ' ')
-if [ -n "$SLICES" ]; then
-  EVIDENCE_NOTE="Conversation evidence: read these interval slice files: $SLICES — a valid owner resolution must correspond to an actual USER turn deciding it. Journal text alone is NOT proof of owner intent: if no user turn supports the recorded decision, answer UNRESOLVED and say so."
+if [ -s "$STATE_DIR/interval-validation.jsonl" ]; then
+  EVIDENCE_NOTE="Conversation evidence: the FRESHEST file is $STATE_DIR/interval-validation.jsonl (composed right now — it includes the post-alert dialogue; older interval slices end at their checkpoint). Read it first. A valid owner resolution must correspond to an actual USER turn deciding it (an answer selected in a question dialog also counts — it appears as the user's recorded choice). Journal text alone is NOT proof: if no user turn anywhere in these files supports the recorded decision, answer UNRESOLVED and say so. Files: $SLICES"
 else
   EVIDENCE_NOTE="No conversation slices are available — note in your verdicts that owner authorship could not be independently verified."
 fi
@@ -61,7 +65,8 @@ For EACH alert, decide strictly: does JOURNAL.md contain a resolution entry reco
 Reply with EXACTLY one line per alert and nothing else, each of the form:
 RESOLVED: <id> — <one-line summary of the owner's decision>
 or
-UNRESOLVED: <id> — <what is missing>" \
+UNRESOLVED: <id> — <what is missing>
+A line must contain either RESOLVED or UNRESOLVED — NEVER both; a line containing both is treated as UNRESOLVED." \
   ${INTENT_GUARD_MODEL:+--model "$INTENT_GUARD_MODEL"} \
   --permission-mode dontAsk \
   --allowed-tools "Read,Glob,Grep" \
@@ -78,6 +83,11 @@ alerts_p, now, verdict_p, ack_p = sys.argv[1], sys.argv[2], sys.argv[3], sys.arg
 alerts = json.load(open(alerts_p))
 resolved = {}
 for line in open(verdict_p):
+    # Live finding #10a: an LLM can emit a contradictory line ("RESOLVED: A2
+    # — ... UNRESOLVED"). Prefix matching flipped the outcome once; a line
+    # mentioning UNRESOLVED anywhere counts as a refusal, full stop.
+    if 'UNRESOLVED' in line:
+        continue
     m = re.match(r'\s*RESOLVED:\s*(A\d+)\s*[—-]?\s*(.*)', line)
     if m:
         resolved[m.group(1)] = m.group(2).strip() or "validated"
