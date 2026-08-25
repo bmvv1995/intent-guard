@@ -24,12 +24,12 @@ fi
 echo "intent-guard (spec F12/F14): the supervisor raised alert(s) the owner has not resolved. $FREEZE_NOTE Before anything else, present these alerts to the owner VERBATIM, as the questions they are, and ask for a decision on each (intent revision or flow correction):"
 echo ""
 if command -v python3 >/dev/null 2>&1; then
-  python3 -c "
-import json
-for a in json.load(open('$ALERTS')):
+  python3 - "$ALERTS" 2>/dev/null <<'PYEOF' || cat "$ALERTS"
+import json, sys
+for a in json.load(open(sys.argv[1])):
     if a.get('status') == 'open':
         print('  [%s] (%s) %s' % (a.get('id'), a.get('type'), a.get('question')))
-" 2>/dev/null || cat "$ALERTS"
+PYEOF
 else
   cat "$ALERTS"
 fi

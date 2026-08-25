@@ -29,9 +29,11 @@ set -u
 
 DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 cd "$DIR" 2>/dev/null || exit 0
-git rev-parse --git-dir >/dev/null 2>&1 || exit 0
+# Cheapest checks first (audit C7): this hook runs on EVERY construction tool
+# call in every project — file tests before any git fork.
 [ -f INTENT.md ] || exit 0
 [ -f SUPERVISOR.md ] || exit 0
+git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 STATE_DIR="$(git rev-parse --git-dir)/intent-guard"
 ALERTS="$STATE_DIR/alerts.json"
 
@@ -74,6 +76,18 @@ case "$TOOL" in
         exit 0 ;;   # scoped exception (F14): recording the owner's resolution
     esac
     ;;
+  Bash)
+    # The freeze is about CONSTRUCTION; read-only git stays free (audit D5,
+    # spec Annex H3: "discussion and read-only tools remain free") — the
+    # agent must be able to show the owner the context of the question it
+    # just asked. Conservative: exact read-only git prefixes, refused if the
+    # command contains shell metacharacters that could smuggle anything else.
+    _CMD=$(printf '%s' "$INPUT" | grep -o '"command"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
+    case "$_CMD" in
+      *";"*|*"&"*|*"|"*|*">"*|*"<"*|*'`'*|*'$('*) : ;;
+      "git status"*|"git log"*|"git diff"*|"git show"*) exit 0 ;;
+    esac
+    ;;
 esac
 
 {
@@ -81,12 +95,12 @@ esac
   echo ""
   echo "Open alerts:"
   if command -v python3 >/dev/null 2>&1; then
-    python3 -c "
-import json
-for a in json.load(open('$ALERTS')):
+    python3 - "$ALERTS" 2>/dev/null <<'PYEOF' || cat "$ALERTS"
+import json, sys
+for a in json.load(open(sys.argv[1])):
     if a.get('status') == 'open':
         print('  [%s] (%s) %s' % (a.get('id'), a.get('type'), a.get('question')))
-" 2>/dev/null || cat "$ALERTS"
+PYEOF
   else
     cat "$ALERTS"
   fi

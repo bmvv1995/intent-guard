@@ -1,0 +1,14 @@
+{
+  "name": "intent-guard",
+  "description": "Supervised AI-assisted development for Claude Code: an independent supervisor checks every commit against a half-page, owner-approved intent.",
+  "owner": {
+    "name": "Bogdan Vlad"
+  },
+  "plugins": [
+    {
+      "name": "intent-guard",
+      "source": "./",
+      "description": "Intent-anchored supervised development: half-page intent, append-only journal, an independent supervisor at every commit. Catches drift, masked mocks and lost decisions — as questions, not verdicts."
+    }
+  ]
+}

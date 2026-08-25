@@ -22,37 +22,51 @@ ALERTS="$STATE_DIR/alerts.json"
 command -v claude >/dev/null 2>&1 || { echo "intent-guard: claude CLI not found — cannot validate."; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "intent-guard: python3 not found — cannot update state."; exit 1; }
 
-ig_lock() {
-  _n=0
-  while ! mkdir "$STATE_DIR/lock" 2>/dev/null; do
-    _n=$((_n + 1))
-    [ "$_n" -gt 300 ] && rm -rf "$STATE_DIR/lock"
-    sleep 1
-  done
-}
-ig_unlock() { rmdir "$STATE_DIR/lock" 2>/dev/null || true; }
+# Shared helpers (single source of truth — audit A2).
+if [ -f "$STATE_DIR/lib.sh" ]; then
+  # shellcheck source=lib.sh
+  . "$STATE_DIR/lib.sh"
+else
+  echo "intent-guard: $STATE_DIR/lib.sh missing — run the upgrade (sh <plugin>/bin/upgrade.sh)"; exit 1
+fi
 
-OPEN=$(python3 -c "
-import json
-for a in json.load(open('$ALERTS')):
+OPEN=$(python3 - "$ALERTS" <<'PYEOF'
+import json, sys
+for a in json.load(open(sys.argv[1])):
     if a.get('status') == 'open':
         print('%s|%s|%s' % (a.get('id'), a.get('type'), a.get('question')))
-")
+PYEOF
+)
+
+# Conversation evidence (audit B2): the validator must not infer "the owner
+# decided" from journal text alone — the interval slices contain the actual
+# user turns to check the decision against.
+SLICES=$(ls "$STATE_DIR"/interval*.jsonl 2>/dev/null | tr '\n' ' ')
+if [ -n "$SLICES" ]; then
+  EVIDENCE_NOTE="Conversation evidence: read these interval slice files: $SLICES — a valid owner resolution must correspond to an actual USER turn deciding it. Journal text alone is NOT proof of owner intent: if no user turn supports the recorded decision, answer UNRESOLVED and say so."
+else
+  EVIDENCE_NOTE="No conversation slices are available — note in your verdicts that owner authorship could not be independently verified."
+fi
 
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "intent-guard: validating resolutions for open alert(s)..."
 
-VERDICT=$(INTENT_GUARD_SUPERVISOR=1 claude -p "You are the supervisor validating alert resolutions (spec F14). Read the tail of JOURNAL.md in this project.
+# Mechanically read-only (audit B1): write tools are DENIED at the permission
+# layer, not just by prompt — the validator can never touch state or files.
+VERDICT=$(INTENT_GUARD_SUPERVISOR=1 claude -p "You are the supervisor validating alert resolutions. Read the tail of JOURNAL.md in this project.
 Open alerts (id|type|question):
 $OPEN
+$EVIDENCE_NOTE
 For EACH alert, decide strictly: does JOURNAL.md contain a resolution entry recorded for the OWNER (not invented by the implementation agent) that addresses this alert — either an intent revision (with a new intent version) or a flow correction (with a concrete description)? A resolution that merely mentions the alert without an owner decision does NOT count.
 Reply with EXACTLY one line per alert and nothing else, each of the form:
 RESOLVED: <id> — <one-line summary of the owner's decision>
 or
 UNRESOLVED: <id> — <what is missing>" \
   ${INTENT_GUARD_MODEL:+--model "$INTENT_GUARD_MODEL"} \
-  --allowed-tools "Read,Glob,Grep,Bash(git *)" \
-  --dangerously-skip-permissions 2>/dev/null)
+  --permission-mode dontAsk \
+  --allowed-tools "Read,Glob,Grep" \
+  --disallowed-tools "Write,Edit,MultiEdit,NotebookEdit,Bash" \
+  2>/dev/null)
 
 ig_lock
 printf '%s validation attempt:\n%s\n' "$NOW" "$VERDICT" >> "$STATE_DIR/validation.log"
@@ -74,17 +88,25 @@ for a in alerts:
         a['status'] = 'resolved'
         a['resolution'] = {'decision': resolved[a['id']], 'validated': now}
         changed += 1
-        # Acknowledge git refs named in the resolved alert (spec v2.0 C6):
-        # lost checkpoints / dangling hashes, once resolved, are never
-        # re-raised at later checkpoints.
+        # Acknowledge git refs named in the resolved alert: lost checkpoints /
+        # dangling hashes, once resolved, are never re-raised.
         ack_new += re.findall(r'\b[0-9a-f]{7,40}\b', a.get('question', ''))
 if ack_new:
+    # Audit B5: the hex regex is lax ("deadbeef", "facade1" qualify) — only
+    # acknowledge candidates that are real objects in this repository.
+    import subprocess
+    def is_ref(r):
+        try:
+            return subprocess.run(['git', 'cat-file', '-e', r + '^{commit}'],
+                                  capture_output=True, timeout=10).returncode == 0
+        except Exception:
+            return False
     seen = set()
     if os.path.exists(ack_p):
         seen = set(open(ack_p).read().split())
     with open(ack_p, 'a') as f:
         for r in ack_new:
-            if r not in seen:
+            if r not in seen and is_ref(r):
                 f.write(r + '\n'); seen.add(r)
 json.dump(alerts, open(alerts_p, 'w'), indent=2, ensure_ascii=False)
 still = [a['id'] for a in alerts if a.get('status') == 'open']

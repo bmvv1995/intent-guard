@@ -18,6 +18,10 @@ asks otherwise.
 - If the project is not a git repository, run `git init` and say so.
 - Verify the `claude` CLI is on PATH (`command -v claude`); if not, warn that
   the automatic checkpoint hook will not work until it is.
+- Verify `python3` is on PATH (`command -v python3`); if not, STOP and tell
+  the owner to install it first — without it, alert state cannot be managed
+  (the harness fails closed, but that is a degraded experience, not a way to
+  run).
 
 ## 2. Intent interview
 
@@ -64,11 +68,16 @@ still inert — after step 5 you will never be able to touch them again.
 
 - Copy `${CLAUDE_PLUGIN_ROOT}/templates/post-commit.sh` to
   `.git/hooks/post-commit` and `chmod +x` it.
-- Create `.git/intent-guard/` and copy
-  `${CLAUDE_PLUGIN_ROOT}/templates/validate-resolution.sh` to
-  `.git/intent-guard/validate.sh`, then `chmod +x` it — this is the harness
-  script that validates alert resolutions and lifts the construction freeze
-  (spec F14/T16).
+- Create `.git/intent-guard/` and copy:
+  - `${CLAUDE_PLUGIN_ROOT}/templates/lib.sh` to `.git/intent-guard/lib.sh`
+    (shared helpers — the hook and validator source it);
+  - `${CLAUDE_PLUGIN_ROOT}/templates/validate-resolution.sh` to
+    `.git/intent-guard/validate.sh`, then `chmod +x` it — the harness script
+    that validates alert resolutions and lifts the construction freeze.
+- Stamp the installed version: read `version` from
+  `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` and write it to
+  `.git/intent-guard/version` (used by `/intent-guard:status` and
+  `/intent-guard:upgrade`).
 - If `.git/hooks/post-commit` already exists and is not intent-guard's, do NOT
   overwrite it: show the owner the one line to add to their existing hook
   (`sh <path-to-plugin>/templates/post-commit.sh`) and note that until they do,
