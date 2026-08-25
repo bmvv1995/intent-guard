@@ -71,6 +71,8 @@ still inert — after step 5 you will never be able to touch them again.
 - Create `.git/intent-guard/` and copy:
   - `${CLAUDE_PLUGIN_ROOT}/templates/lib.sh` to `.git/intent-guard/lib.sh`
     (shared helpers — the hook and validator source it);
+  - `${CLAUDE_PLUGIN_ROOT}/templates/ig-parse.py` to
+    `.git/intent-guard/ig-parse.py` (hook-payload parser);
   - `${CLAUDE_PLUGIN_ROOT}/templates/validate-resolution.sh` to
     `.git/intent-guard/validate.sh`, then `chmod +x` it — the harness script
     that validates alert resolutions and lifts the construction freeze.

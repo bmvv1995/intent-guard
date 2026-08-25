@@ -189,12 +189,14 @@ history keeps every supervised entry either way.
 
 ## Status
 
-v0.7.0. Young but not untested: the mechanisms were exercised in live
-end-to-end sessions, including an adversarial round of out-of-band drifts —
-a fake "cloud backup" presented as working, features contradicting stated
-non-goals, and a tampered journal entry — all caught by the supervisor
-without the conversational agent's help. Development of this plugin runs
-under its own protocol.
+v0.8.2 — see the [CHANGELOG](CHANGELOG.md). Young, but not untested: the
+mechanisms were exercised in three live end-to-end sessions (including an
+adversarial round of out-of-band drifts — a fake "cloud backup" presented as
+working, features contradicting stated non-goals, a tampered journal entry —
+all caught without the conversational agent's help), and hardened through
+two independent third-party audits whose findings are all closed. 54
+automated assertions run in CI on every push. Development of this plugin
+runs under its own protocol.
 
 ## License
 

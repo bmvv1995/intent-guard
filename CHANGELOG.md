@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.2 — 2026-08-25
+
+Third-party audit of 0.8.1 (10 findings, 3 reproduced on a test repo). All
+ten addressed.
+
+**Hardened guarantees that were not actually mechanical**
+- **F1 (critical):** the freeze could be bypassed. `grep -o` stopped at the
+  first escaped quote, and newline was missing from the metacharacter list,
+  so `git log --grep="x" ; rm -rf src` and `git log\nrm -rf src` were
+  ALLOWED under freeze. Hook payloads are now parsed with python
+  (`templates/ig-parse.py`), and the read-only-git decision is made on the
+  raw command; without python nothing is exempted (fail closed).
+- **F2 (critical):** the journal witness re-baselined even when the
+  supervisor run failed — a tampered prefix could be silently blessed. The
+  hash is now written only after a clean run with a passing precheck.
+- **F5:** `upgrade.sh` rewrote protected artifacts and its own path was not
+  covered by the denylist. The gate now lives inside the script: refused in
+  the hardened profile unless the owner passes `INTENT_GUARD_OWNER=1`.
+- **F6:** the supervisor itself ran with blanket `Edit,Write,Bash(git *)`.
+  Now path- and subcommand-scoped: it can write only `JOURNAL.md` and
+  `alerts-new.json`, and run only read-only git.
+
+**Correctness / product**
+- F3: `/intent-guard:checkpoint` used a command the denylist refuses in
+  hardened; the plugin-copy path is now primary.
+- F4: per-commit conversation slices — a second commit no longer overwrites
+  the evidence a running supervisor is reading.
+- F7: commit-debt ignores binaries and machine-generated files (>200
+  bytes/line) and caps each file at 500 lines — a generated bundle can no
+  longer trigger paid checkpoints on noise.
+- F8: `status.sh` no longer reports "alerts: none recorded" when python3 is
+  missing; it prints the raw open count instead.
+- F9: last `python3 -c` interpolation replaced with an argv-safe heredoc.
+- F10: README Status line tracks the real version.
+- Tests: 54 assertions (F1 bypasses and the F5 owner gate are now regression
+  tests).
+
 ## 0.8.1 — 2026-08-25
 
 Fixes from live test #3 (marketplace install, core profile):

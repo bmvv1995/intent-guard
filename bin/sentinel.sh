@@ -73,13 +73,15 @@ run_supervisor_detached() {
   (
     trap '' HUP TERM
     ig_lock || exit 0
+    _RUN_OK=1
     INTENT_GUARD_SUPERVISOR=1 claude -p "$1" \
       ${INTENT_GUARD_MODEL:+--model "$INTENT_GUARD_MODEL"} \
       --permission-mode dontAsk \
-      --allowed-tools "Read,Glob,Grep,Edit,Write,Bash(git *)" \
-      || echo "intent-guard: supervisor run failed for $2 (lost-checkpoint detection covers it)"
+      --allowed-tools "Read,Glob,Grep,Edit(JOURNAL.md),Write(JOURNAL.md),Write(.git/intent-guard/alerts-new.json),Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*)" \
+      || { _RUN_OK=0; echo "intent-guard: supervisor run failed for $2 (lost-checkpoint detection covers it)"; }
     ig_merge_alerts "$2"
-    ig_journal_hash_write
+    # Re-baseline the journal witness only on a clean run (audit F2).
+    [ "$_RUN_OK" = 1 ] && ig_journal_hash_write
     ig_unlock
   ) >> "$STATE_DIR/supervisor.log" 2>&1 </dev/null &
 }
@@ -132,10 +134,19 @@ THRESHOLD="${INTENT_GUARD_COMMIT_DEBT:-300}"
 TRACKED=$(git diff HEAD --numstat -- . \
     ':(exclude)JOURNAL.md' ':(exclude)INTENT.md' ':(exclude)SUPERVISOR.md' ':(exclude)CLAUDE.md' ':(exclude)DATA_MODEL.md' 2>/dev/null \
   | awk '{s += $1 + $2} END {print s + 0}')
+# Untracked lines, with noise guards (audit F7): skip binaries and machine
+# output (minified bundles, lockfiles: very high bytes-per-line), and cap each
+# file's contribution so one generated artifact cannot drown the signal.
 UNTRACKED=$(git ls-files --others --exclude-standard 2>/dev/null \
   | while IFS= read -r f; do
       case "$f" in (JOURNAL.md|INTENT.md|SUPERVISOR.md|CLAUDE.md|DATA_MODEL.md) continue ;; esac
-      [ -f "$f" ] && wc -l < "$f"
+      [ -f "$f" ] || continue
+      LC_ALL=C grep -qI . "$f" 2>/dev/null || continue     # binary → skip
+      _L=$(wc -l < "$f" | tr -d ' '); _B=$(wc -c < "$f" | tr -d ' ')
+      [ "${_L:-0}" -eq 0 ] && continue
+      [ $((_B / _L)) -gt 200 ] && continue                 # machine-generated
+      [ "$_L" -gt 500 ] && _L=500                          # per-file cap
+      echo "$_L"
     done \
   | awk '{s += $1} END {print s + 0}')
 DEBT=$((TRACKED + UNTRACKED))

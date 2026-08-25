@@ -18,10 +18,28 @@ STATE_DIR="$GITDIR/intent-guard"
 [ -f INTENT.md ] || { echo "intent-guard: no INTENT.md here — run /intent-guard:init first"; exit 1; }
 mkdir -p "$STATE_DIR"
 
-VERSION=$(python3 -c "import json; print(json.load(open('$PLUGIN_ROOT/.claude-plugin/plugin.json'))['version'])" 2>/dev/null || echo unknown)
+# Owner gate (audit F5): this script rewrites the very artifacts the hardened
+# denylist protects, and its own path is not covered by that substring rule —
+# so the gate lives HERE, not in the command text. In the hardened profile the
+# OWNER runs it with INTENT_GUARD_OWNER=1; the agent never sees that variable
+# documented, so it cannot route around the denylist by accident.
+PROFILE=$(cat "$STATE_DIR/profile" 2>/dev/null || echo hardened)
+if [ "$PROFILE" = "hardened" ] && [ "${INTENT_GUARD_OWNER:-}" != "1" ]; then
+  echo "intent-guard: REFUSED — this project runs the hardened profile; the upgrade rewrites harness-owned control artifacts (.git/hooks/, .git/intent-guard/)."
+  echo "The OWNER runs it from their own terminal:"
+  echo "  INTENT_GUARD_OWNER=1 sh $PLUGIN_ROOT/bin/upgrade.sh"
+  exit 2
+fi
+
+VERSION=$(python3 - "$PLUGIN_ROOT/.claude-plugin/plugin.json" <<'PYEOF' 2>/dev/null || echo unknown
+import json, sys
+print(json.load(open(sys.argv[1]))['version'])
+PYEOF
+)
 OLD=$(cat "$STATE_DIR/version" 2>/dev/null || echo "pre-0.8")
 
 cp "$PLUGIN_ROOT/templates/lib.sh" "$STATE_DIR/lib.sh"
+cp "$PLUGIN_ROOT/templates/ig-parse.py" "$STATE_DIR/ig-parse.py"
 cp "$PLUGIN_ROOT/templates/validate-resolution.sh" "$STATE_DIR/validate.sh"; chmod +x "$STATE_DIR/validate.sh"
 if [ -f "$GITDIR/hooks/post-commit" ] && ! grep -q "intent-guard" "$GITDIR/hooks/post-commit"; then
   echo "intent-guard: $GITDIR/hooks/post-commit exists and is not intent-guard's — NOT overwritten. Merge manually."

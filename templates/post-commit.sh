@@ -66,7 +66,11 @@ fi
 # by the session hooks; fall back to newest-file guessing only if nothing was
 # registered (that guess can pick a supervisor's own transcript).
 SINCE=$(cat "$STATE_DIR/last-checkpoint" 2>/dev/null || echo "0")
-SLICE="$STATE_DIR/interval-commit.jsonl"
+# Per-commit slice path (audit F4): a fixed name is recomposed by the next
+# commit while the previous detached supervisor still reads it — the lock
+# serializes runs, not files. Old slices are pruned after a week.
+SLICE="$STATE_DIR/interval-commit-$COMMIT_HASH.jsonl"
+find "$STATE_DIR" -maxdepth 1 -name 'interval-commit-*.jsonl' -mtime +7 -delete 2>/dev/null || true
 FALLBACK=""
 if [ ! -s "$STATE_DIR/transcript-paths" ] && [ ! -f "$STATE_DIR/transcript-path" ]; then
   ENC=$(printf '%s' "$REPO_ROOT" | sed 's|[/._ ]|-|g')
@@ -81,8 +85,10 @@ else
 fi
 
 if [ "$PROFILE" = "hardened" ]; then
-  PRECHECK_NOTE="Journal integrity precheck (mechanical): $(ig_journal_precheck). If FAIL, raise a D5 alert."
+  PRECHECK_RESULT=$(ig_journal_precheck)
+  PRECHECK_NOTE="Journal integrity precheck (mechanical): $PRECHECK_RESULT. If FAIL, raise a D5 alert."
 else
+  PRECHECK_RESULT="PASS (core)"
   PRECHECK_NOTE="Core profile: no journal prefix precheck (hardening not enabled)."
 fi
 
@@ -94,6 +100,7 @@ echo "intent-guard: supervisor checkpoint for $COMMIT_HASH launched in backgroun
 (
   trap '' HUP TERM
   ig_lock || exit 0
+  _RUN_OK=1
   INTENT_GUARD_SUPERVISOR=1 claude -p "Read SUPERVISOR.md in this project and apply the supervisor contract exactly, including its silence rule and question-form alerts.
 Inputs: INTENT.md; the interval diff (run: git diff HEAD~1..HEAD — if HEAD~1 does not exist, use git show HEAD); JOURNAL.md; the conversation interval. $TRANSCRIPT_NOTE
 The interval starts at the previous commit ($PREV_COMMIT_DATE). Current commit: $COMMIT_HASH. Trigger mode: $TRIGGER — if 'manual', declare the degraded trigger in the entry. $AMEND_NOTE
@@ -104,10 +111,15 @@ If and only if your entry contains alerts, write them to the file $STATE_DIR/ale
 Do not commit anything. Do not modify any file other than JOURNAL.md and, if alerts exist, $STATE_DIR/alerts-new.json." \
     ${INTENT_GUARD_MODEL:+--model "$INTENT_GUARD_MODEL"} \
     --permission-mode dontAsk \
-    --allowed-tools "Read,Glob,Grep,Edit,Write,Bash(git *)" \
-    || echo "intent-guard: supervisor run failed — checkpoint lost; it will be reported at the next successful checkpoint."
+    --allowed-tools "Read,Glob,Grep,Edit(JOURNAL.md),Write(JOURNAL.md),Write(.git/intent-guard/alerts-new.json),Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*)" \
+    || { _RUN_OK=0; echo "intent-guard: supervisor run failed — checkpoint lost; it will be reported at the next successful checkpoint."; }
   ig_merge_alerts "$COMMIT_HASH"
-  ig_journal_hash_write
+  # Re-baseline the journal witness ONLY on a clean run (audit F2): a failed
+  # run over a tampered prefix must NOT overwrite the hash, or the tamper
+  # would silently pass at the next checkpoint.
+  if [ "$_RUN_OK" = 1 ] && [ "${PRECHECK_RESULT#FAIL}" = "$PRECHECK_RESULT" ]; then
+    ig_journal_hash_write
+  fi
   ig_unlock
 ) >> "$STATE_DIR/supervisor.log" 2>&1 </dev/null &
 

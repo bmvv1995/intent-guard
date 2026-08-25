@@ -42,7 +42,9 @@ fi
 [ -f "$STATE_DIR/validation.pending" ] && echo "validation: PENDING RETRY (will run at the next agent turn)"
 echo ""
 
-if [ -f "$STATE_DIR/alerts.json" ] && command -v python3 >/dev/null 2>&1; then
+if [ ! -f "$STATE_DIR/alerts.json" ]; then
+  echo "alerts: none recorded"
+elif command -v python3 >/dev/null 2>&1; then
   python3 - "$STATE_DIR/alerts.json" <<'PYEOF'
 import json, sys
 alerts = json.load(open(sys.argv[1]))
@@ -54,7 +56,9 @@ if open_a:
     print("  -> construction is frozen (hardened profile) until these are resolved in JOURNAL.md")
 PYEOF
 else
-  echo "alerts: none recorded"
+  # Audit F8: never report "none" just because python3 is missing — that is
+  # exactly when the owner is diagnosing, and alerts.json may hold open items.
+  echo "alerts: $(grep -cE '\"status\"[[:space:]]*:[[:space:]]*\"open\"' "$STATE_DIR/alerts.json") open (raw count — python3 missing, cannot format)"
 fi
 echo ""
 

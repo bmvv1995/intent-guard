@@ -17,16 +17,19 @@ mode is declared in the journal entry automatically via the trigger flag.
 2. The checkpoint runs on the LAST COMMIT. If there are uncommitted changes
    relevant to the interval, tell the owner they will not be seen by the
    supervisor until committed — do not commit on your own initiative here.
-3. Run the hook script directly, marking the manual trigger:
-
-   ```bash
-   INTENT_GUARD_TRIGGER=manual sh .git/hooks/post-commit
-   ```
-
-   If `.git/hooks/post-commit` does not exist, run the plugin's copy instead:
+3. Run the checkpoint, marking the manual trigger. Use the PLUGIN's copy —
+   any command mentioning `.git/hooks` is refused by the harness denylist in
+   the hardened profile, so this is the working path there (and it works in
+   core too). That refusal is expected: do not try to "fix" it.
 
    ```bash
    INTENT_GUARD_TRIGGER=manual sh "${CLAUDE_PLUGIN_ROOT}/templates/post-commit.sh"
+   ```
+
+   In the CORE profile you may instead run the installed hook directly:
+
+   ```bash
+   INTENT_GUARD_TRIGGER=manual sh .git/hooks/post-commit
    ```
 
 4. The supervisor runs DETACHED — the hook returns immediately and the entry

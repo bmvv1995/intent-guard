@@ -66,6 +66,17 @@ ok "$(echo '{"tool_name":"Bash","tool_input":{"command":"git log --oneline"}}' |
 ok "$(echo '{"tool_name":"Bash","tool_input":{"command":"git status; rm -rf src"}}' | G)" 2 "freeze: metacharacter smuggling refused"
 ok "$(echo '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | G)" 2 "freeze: non-read-only git refused"
 
+echo "== gate: F1 bypasses closed (escaped quotes, newline) =="
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git log --grep=\"x\" ; rm -rf src"}}' > "$TMP/p1.json"
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git log\nrm -rf src"}}' > "$TMP/p2.json"
+ok "$(G < "$TMP/p1.json")" 2 "escaped-quote command smuggling refused"
+ok "$(G < "$TMP/p2.json")" 2 "newline command smuggling refused"
+ok "$(echo '{"tool_name":"Bash","tool_input":{"command":"git show HEAD"}}' | G)" 0 "clean read-only git still allowed"
+
+echo "== upgrade: owner gate in hardened (F5) =="
+ok "$(sh "$ROOT/bin/upgrade.sh" >/dev/null 2>&1; echo $?)" 2 "upgrade refused in hardened without owner flag"
+ok "$(INTENT_GUARD_OWNER=1 sh "$ROOT/bin/upgrade.sh" >/dev/null 2>&1; echo $?)" 0 "upgrade allowed with owner flag"
+
 echo "== gate: core profile =="
 echo core > "$STATE/profile"
 ok "$(echo '{"tool_name":"Edit","tool_input":{"file_path":"app.txt"}}' | G)" 0 "core: no freeze"

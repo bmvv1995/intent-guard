@@ -43,8 +43,18 @@ PROFILE=$(cat "$STATE_DIR/profile" 2>/dev/null || echo hardened)
 [ "$PROFILE" = "core" ] && exit 0
 
 INPUT=$(cat 2>/dev/null || true)
-TOOL=$(printf '%s' "$INPUT" | grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
-FILEPATH=$(printf '%s' "$INPUT" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
+PARSE="$(dirname "$0")/../templates/ig-parse.py"
+[ -f "$PARSE" ] || PARSE="$STATE_DIR/ig-parse.py"
+# Robust JSON parsing (audit F1): grep -o stops at the first escaped quote and
+# cannot see newline separators. Use the python parser; fall back to grep only
+# if python3 is unavailable (denylist stays substring-based, which is safe).
+if command -v python3 >/dev/null 2>&1 && [ -f "$PARSE" ]; then
+  TOOL=$(printf '%s' "$INPUT" | python3 "$PARSE" fields tool_name)
+  FILEPATH=$(printf '%s' "$INPUT" | python3 "$PARSE" fields file_path)
+else
+  TOOL=$(printf '%s' "$INPUT" | grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
+  FILEPATH=$(printf '%s' "$INPUT" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
+fi
 
 # --- Stage 0: permanent denylist (threat model §3 / H8b) --------------------
 
@@ -80,13 +90,13 @@ case "$TOOL" in
     # The freeze is about CONSTRUCTION; read-only git stays free (audit D5,
     # spec Annex H3: "discussion and read-only tools remain free") — the
     # agent must be able to show the owner the context of the question it
-    # just asked. Conservative: exact read-only git prefixes, refused if the
-    # command contains shell metacharacters that could smuggle anything else.
-    _CMD=$(printf '%s' "$INPUT" | grep -o '"command"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
-    case "$_CMD" in
-      *";"*|*"&"*|*"|"*|*">"*|*"<"*|*'`'*|*'$('*) : ;;
-      "git status"*|"git log"*|"git diff"*|"git show"*) exit 0 ;;
-    esac
+    # just asked. The safety decision is made in the python parser on the
+    # RAW command (audit F1): it rejects any metacharacter including newline,
+    # and only allows a lone git status/log/diff/show. If python is missing,
+    # nothing is exempted (fail closed).
+    if command -v python3 >/dev/null 2>&1 && [ -f "$PARSE" ]; then
+      printf '%s' "$INPUT" | python3 "$PARSE" readonly-git && exit 0
+    fi
     ;;
 esac
 
