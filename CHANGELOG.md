@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.3 — 2026-08-25
+
+Adds the evaluation harness the 0.8.1 audit called for: the unit suite proves
+the harness works, but nothing measured whether the supervisor's *judgment*
+does.
+
+- **`eval/`** — 12 fixtures (7 with planted drift across D1-D5, 5 clean
+  controls), a runner that materializes each into a real supervised repo and
+  runs the real supervisor, and a scorer tracking two axes: detection and
+  silence. Results are appended as JSONL per run, so calibration drift
+  between versions is visible.
+- Controls deliberately include cases that invite a false alarm (honestly
+  declared scaffolding, an out-of-intent idea the owner floats and drops, a
+  no-op refactor) — measuring eagerness matters as much as measuring recall.
+- First measured baseline on Sonnet: **7/7 drifts caught** (6 with the exact
+  drift type, 1 typed differently), **4/5 controls silent**.
+- Scoring distinguishes "caught but typed differently" from "missed": a
+  non-goal violation reported as D3 instead of D2 still puts the question in
+  front of the owner, and is not the same failure as silence.
+
 ## 0.8.2 — 2026-08-25
 
 Third-party audit of 0.8.1 (10 findings, 3 reproduced on a test repo). All

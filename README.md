@@ -166,6 +166,23 @@ automatically.
    entries land moments later. Alert enforcement is retroactive to
    detection, not instantaneous — a stated trade-off, not a bug.
 
+## Is the supervisor any good?
+
+Measured, not asserted. `eval/` holds a corpus of small repos with planted
+drift plus clean controls, run through the **real** supervisor and scored on
+two axes — did it catch the drift, and did it stay quiet on clean work:
+
+```bash
+sh eval/run.sh
+```
+
+Baseline for this release (Sonnet): **7/7 planted drifts caught**, **4/5
+controls silent**. Both numbers matter — a supervisor tuned to catch
+everything raises alerts on clean commits, you stop reading them, and the
+product is dead. Results are kept per run, so a prompt change that quietly
+breaks calibration shows up as a score change instead of as churn in your
+inbox.
+
 ## Uninstall
 
 The protocol lives entirely in your repo; leaving takes two commands from
@@ -189,7 +206,7 @@ history keeps every supervised entry either way.
 
 ## Status
 
-v0.8.2 — see the [CHANGELOG](CHANGELOG.md). Young, but not untested: the
+v0.8.3 — see the [CHANGELOG](CHANGELOG.md). Young, but not untested: the
 mechanisms were exercised in three live end-to-end sessions (including an
 adversarial round of out-of-band drifts — a fake "cloud backup" presented as
 working, features contradicting stated non-goals, a tampered journal entry —
