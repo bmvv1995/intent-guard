@@ -29,7 +29,7 @@ COMMIT_HASH=$(git rev-parse HEAD)
 # (journal-riding commits, intent revisions) — exempt from F12 as well.
 if [ "$(git rev-list --no-walk --merges HEAD | wc -l)" -gt 0 ]; then exit 0; fi
 NON_PROTOCOL=$(git diff-tree --root --no-commit-id --name-only -r HEAD \
-  | grep -v -E '^(JOURNAL\.md|INTENT\.md)$' | head -1)
+  | grep -v -E '^(JOURNAL\.md|INTENT\.md|SUPERVISOR\.md|CLAUDE\.md|DATA_MODEL\.md)$' | head -1)
 [ -z "$NON_PROTOCOL" ] && exit 0
 
 if ! command -v claude >/dev/null 2>&1; then
@@ -55,6 +55,14 @@ ig_lock() {
 }
 ig_unlock() { rmdir "$STATE_DIR/lock" 2>/dev/null || true; }
 
+ig_sha256() {
+  # Portable SHA-256 filter: sha256sum (Linux) -> shasum (macOS) -> openssl.
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'
+  else openssl dgst -sha256 | awk '{print $NF}'
+  fi
+}
+
 ig_journal_precheck() {
   if [ ! -f "$STATE_DIR/journal.hash" ] || [ ! -f JOURNAL.md ]; then echo "PASS (no baseline yet)"; return; fi
   read -r _N _H < "$STATE_DIR/journal.hash"
@@ -63,7 +71,7 @@ ig_journal_precheck() {
     echo "FAIL — JOURNAL.md shrank below the last supervised length ($_CUR < $_N bytes): existing entries were deleted (D5)"
     return
   fi
-  _PH=$(head -c "$_N" JOURNAL.md | shasum -a 256 | awk '{print $1}')
+  _PH=$(head -c "$_N" JOURNAL.md | ig_sha256)
   if [ "$_PH" = "$_H" ]; then echo "PASS"
   else echo "FAIL — the first $_N bytes of JOURNAL.md no longer match the hash recorded at the last supervised append: existing content was rewritten (D5)"
   fi
@@ -72,7 +80,7 @@ ig_journal_precheck() {
 ig_journal_hash_write() {
   [ -f JOURNAL.md ] || return 0
   printf '%s %s\n' "$(wc -c < JOURNAL.md | tr -d ' ')" \
-    "$(shasum -a 256 JOURNAL.md | awk '{print $1}')" > "$STATE_DIR/journal.hash"
+    "$(ig_sha256 < JOURNAL.md)" > "$STATE_DIR/journal.hash"
 }
 
 ig_merge_alerts() {
@@ -136,6 +144,10 @@ fi
           }' "$_f" 2>/dev/null
       done
 } | tail -c 200000 > "$SLICE"
+# If the byte cap truncated, the first line may be cut mid-record — drop it.
+if [ "$(wc -c < "$SLICE" | tr -d ' ')" -ge 200000 ]; then
+  tail -n +2 "$SLICE" > "$SLICE.tmp" && mv "$SLICE.tmp" "$SLICE"
+fi
 
 if [ -s "$SLICE" ]; then
   TRANSCRIPT_NOTE="The conversation interval since the last checkpoint ($SINCE) is at: $SLICE (JSONL, composed across session transcripts)."
@@ -178,7 +190,9 @@ Do not commit anything. Do not modify any file other than JOURNAL.md and, if ale
 TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "$TS" > "$STATE_DIR/last-checkpoint"
 MSGID=""
-[ -n "$TRANSCRIPT" ] && MSGID=$(tail -1 "$TRANSCRIPT" | grep -o '"uuid"[ \t]*:[ \t]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
+TRANSCRIPT=$(cat "$STATE_DIR/transcript-path" 2>/dev/null || echo "")
+[ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] && \
+  MSGID=$(tail -1 "$TRANSCRIPT" | grep -o '"uuid"[ \t]*:[ \t]*"[^"]*"' | head -1 | awk -F'"' '{print $(NF-1)}')
 printf '%s %s %s\n' "$TS" "${MSGID:-unknown}" "$COMMIT_HASH" > "$STATE_DIR/interval"
 rm -f "$STATE_DIR/last-debt-fired"
 

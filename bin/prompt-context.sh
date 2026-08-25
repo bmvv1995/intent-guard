@@ -13,7 +13,7 @@ cd "$DIR" 2>/dev/null || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 STATE_DIR="$(git rev-parse --git-dir)/intent-guard"
 ALERTS="$STATE_DIR/alerts.json"
-{ [ -f "$ALERTS" ] && grep -q '"status": "open"' "$ALERTS"; } || exit 0
+{ [ -f "$ALERTS" ] && grep -qE '"status"[[:space:]]*:[[:space:]]*"open"' "$ALERTS"; } || exit 0
 
 PROFILE=$(cat "$STATE_DIR/profile" 2>/dev/null || echo hardened)
 if [ "$PROFILE" = "hardened" ]; then

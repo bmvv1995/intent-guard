@@ -40,9 +40,10 @@ modify any artifact except by APPENDING to `JOURNAL.md`.
    recorded in the journal (use the working-tree content of `JOURNAL.md`, not
    the committed version): any commit without a journal entry is a LOST
    CHECKPOINT — report it. Exempt: merge commits, commits touching only
-   protocol artifacts (`INTENT.md`/`JOURNAL.md`), commits predating the
-   journal, and any ref listed in `.git/intent-guard/acknowledged` — those
-   were already reported and resolved; do not re-raise them.
+   protocol artifacts (`INTENT.md`, `JOURNAL.md`, `SUPERVISOR.md`,
+   `CLAUDE.md`, `DATA_MODEL.md`), commits predating the journal, and any ref
+   listed in `.git/intent-guard/acknowledged` — those were already reported
+   and resolved; do not re-raise them.
 <!-- HARDENING-BEGIN — Annex H checks; this block is removed in the core profile -->
 5. **Journal integrity (Annex H1)** —
    (a) the git history of `JOURNAL.md` contains only additions; any rewrite or

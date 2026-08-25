@@ -65,7 +65,7 @@ esac
 
 # --- Stage 1: freeze while alerts are open (spec F14) -----------------------
 
-{ [ -f "$ALERTS" ] && grep -q '"status": "open"' "$ALERTS"; } || exit 0
+{ [ -f "$ALERTS" ] && grep -qE '"status"[[:space:]]*:[[:space:]]*"open"' "$ALERTS"; } || exit 0
 
 case "$TOOL" in
   Edit|Write|MultiEdit)

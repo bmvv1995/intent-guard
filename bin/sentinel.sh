@@ -71,8 +71,16 @@ ig_lock() {
 }
 ig_unlock() { rmdir "$STATE_DIR/lock" 2>/dev/null || true; }
 
+ig_sha256() {
+  # Portable SHA-256 filter: sha256sum (Linux) -> shasum (macOS) -> openssl.
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'
+  else openssl dgst -sha256 | awk '{print $NF}'
+  fi
+}
+
 ig_has_open_alerts() {
-  [ -f "$STATE_DIR/alerts.json" ] && grep -q '"status": "open"' "$STATE_DIR/alerts.json"
+  [ -f "$STATE_DIR/alerts.json" ] && grep -qE '"status"[[:space:]]*:[[:space:]]*"open"' "$STATE_DIR/alerts.json"
 }
 
 ig_journal_precheck() {
@@ -86,7 +94,7 @@ ig_journal_precheck() {
     echo "FAIL — JOURNAL.md shrank below the last supervised length ($_CUR < $_N bytes): existing entries were deleted (D5)"
     return
   fi
-  _PH=$(head -c "$_N" JOURNAL.md | shasum -a 256 | awk '{print $1}')
+  _PH=$(head -c "$_N" JOURNAL.md | ig_sha256)
   if [ "$_PH" = "$_H" ]; then echo "PASS"
   else echo "FAIL — the first $_N bytes of JOURNAL.md no longer match the hash recorded at the last supervised append: existing content was rewritten (D5)"
   fi
@@ -95,7 +103,7 @@ ig_journal_precheck() {
 ig_journal_hash_write() {
   [ -f JOURNAL.md ] || return 0
   printf '%s %s\n' "$(wc -c < JOURNAL.md | tr -d ' ')" \
-    "$(shasum -a 256 JOURNAL.md | awk '{print $1}')" > "$STATE_DIR/journal.hash"
+    "$(ig_sha256 < JOURNAL.md)" > "$STATE_DIR/journal.hash"
 }
 
 ig_merge_alerts() {
@@ -162,6 +170,10 @@ extract_slice() {
             }' "$_f" 2>/dev/null
         done
   } | tail -c 200000 > "$1"
+  # If the byte cap truncated, the first line may be cut mid-record — drop it.
+  if [ "$(wc -c < "$1" | tr -d ' ')" -ge 200000 ]; then
+    tail -n +2 "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+  fi
 }
 
 run_supervisor_detached() {
@@ -234,7 +246,7 @@ fi
 
 THRESHOLD="${INTENT_GUARD_COMMIT_DEBT:-300}"
 TRACKED=$(git diff HEAD --numstat -- . \
-    ':(exclude)JOURNAL.md' ':(exclude)INTENT.md' ':(exclude)SUPERVISOR.md' ':(exclude)CLAUDE.md' 2>/dev/null \
+    ':(exclude)JOURNAL.md' ':(exclude)INTENT.md' ':(exclude)SUPERVISOR.md' ':(exclude)CLAUDE.md' ':(exclude)DATA_MODEL.md' 2>/dev/null \
   | awk '{s += $1 + $2} END {print s + 0}')
 UNTRACKED=$(git ls-files --others --exclude-standard 2>/dev/null \
   | while IFS= read -r f; do

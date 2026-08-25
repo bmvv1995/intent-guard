@@ -18,7 +18,7 @@ cd "$REPO_ROOT" || exit 1
 STATE_DIR="$(git rev-parse --git-dir)/intent-guard"
 ALERTS="$STATE_DIR/alerts.json"
 
-{ [ -f "$ALERTS" ] && grep -q '"status": "open"' "$ALERTS"; } || { echo "intent-guard: no open alerts — nothing to validate."; exit 0; }
+{ [ -f "$ALERTS" ] && grep -qE '"status"[[:space:]]*:[[:space:]]*"open"' "$ALERTS"; } || { echo "intent-guard: no open alerts — nothing to validate."; exit 0; }
 command -v claude >/dev/null 2>&1 || { echo "intent-guard: claude CLI not found — cannot validate."; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "intent-guard: python3 not found — cannot update state."; exit 1; }
 
